@@ -1,0 +1,144 @@
+use arrays
+use encoding
+use fmt
+use json
+use strings
+
+fun hex_byte(int n) -> string {
+    return fmt.pad_left(fmt.to_hex(n), 2, 48)
+}
+
+/// Encode a value as a JSON string literal.
+fun quote(view string value) -> string {
+    var encoded = json.escape_string(value)
+    for (var n = 0; n < 32; n = n + 1) {
+        var control = strings.from_char_code(n)
+        if (strings.contains(encoded, control)) {
+            encoded = strings.replace(encoded, control, "\\u00" + hex_byte(n))
+        }
+    }
+    return encoded
+}
+
+fun code_unit(view string raw, int start) -> int {
+    var unit = 0
+    for (var i = start; i < start + 4; i = i + 1) {
+        var digit = strings.lower(strings.char_at(raw, i))
+        if (digit == "") { throw "neucord: incomplete JSON Unicode escape" }
+        var n = strings.index_of("0123456789abcdef", digit, 0)
+        if (n < 0) { throw "neucord: invalid JSON Unicode escape" }
+        unit = unit * 16 + n
+    }
+    return unit
+}
+
+fun scalar(int n) -> string {
+    if (n < 128) { return strings.from_char_code(n) }
+    if (n < 2048) {
+        return encoding.hex_decode(hex_byte(192 + (n >> 6)) + hex_byte(128 + (n & 63)))
+    }
+    var tail = hex_byte(128 + ((n >> 6) & 63)) + hex_byte(128 + (n & 63))
+    if (n < 65536) { return encoding.hex_decode(hex_byte(224 + (n >> 12)) + tail) }
+    return encoding.hex_decode(hex_byte(240 + (n >> 18)) + hex_byte(128 + ((n >> 12) & 63)) + tail)
+}
+
+/// Decode a JSON string literal. Use field() first when reading an object.
+fun text(view string raw) -> string {
+    if (!strings.starts_with(raw, "\"") || !strings.ends_with(raw, "\"") || strings.length(raw) < 2) {
+        throw "neucord: expected a JSON string"
+    }
+    var body = strings.substring(raw, 1, strings.length(raw) - 1)
+    var start = 0
+    var slash = strings.index_of(body, "\\", start)
+    var array[string] pieces = []
+    while (slash >= 0) {
+        arrays.push(pieces, strings.substring(body, start, slash))
+        var escaped = strings.char_at(body, slash + 1)
+        start = slash + 2
+        if (escaped == "u") {
+            var unit = code_unit(body, start)
+            start = start + 4
+            if (unit >= 55296 && unit <= 56319) {
+                if (strings.substring(body, start, start + 2) != "\\u") {
+                    throw "neucord: missing JSON low surrogate"
+                }
+                var low = code_unit(body, start + 2)
+                if (low < 56320 || low > 57343) { throw "neucord: invalid JSON low surrogate" }
+                unit = 65536 + (unit - 55296) * 1024 + low - 56320
+                start = start + 6
+            } else if (unit >= 56320 && unit <= 57343) {
+                throw "neucord: invalid JSON surrogate"
+            }
+            arrays.push(pieces, scalar(unit))
+        } else {
+            var code = strings.index_of("\"\\/bfnrt", escaped, 0)
+            if (escaped == "" || code < 0) { throw "neucord: invalid JSON escape" }
+            var codes = [34, 92, 47, 8, 12, 10, 13, 9]
+            arrays.push(pieces, strings.from_char_code(codes[code]))
+        }
+        slash = strings.index_of(body, "\\", start)
+    }
+    arrays.push(pieces, strings.substring(body, start, -1))
+    return strings.join_all(pieces, "")
+}
+
+// Split only at the outermost commas, preserving each value's original escapes.
+fun parts(view string raw, view string left, view string right) -> array[string] {
+    var source = strings.trim(raw)
+    var end = strings.length(source) - 1
+    if (end < 1 || !strings.starts_with(source, left) || !strings.ends_with(source, right)) {
+        throw "neucord: expected a JSON container"
+    }
+    var array[string] values = []
+    if (strings.trim(strings.substring(source, 1, end)) == "") { return values }
+    var quoted = false
+    var depth = 0
+    var start = 1
+    for (var i = start; i < end; i = i + 1) {
+        var ch = strings.char_code(source, i)
+        if (quoted && ch == 92) {
+            i = i + 1
+        } else if (ch == 34) {
+            quoted = !quoted
+        } else if (!quoted) {
+            if (ch == 91 || ch == 123) { depth = depth + 1 }
+            if (ch == 93 || ch == 125) { depth = depth - 1 }
+            if (ch == 44 && depth == 0) {
+                arrays.push(values, strings.trim(strings.substring(source, start, i)))
+                start = i + 1
+            }
+        }
+    }
+    if (quoted || depth != 0) { throw "neucord: malformed JSON container" }
+    arrays.push(values, strings.trim(strings.substring(source, start, end)))
+    return values
+}
+
+/// Read a JSON array as a list of raw values.
+fun items(view string raw) -> array[string] {
+    return parts(raw, "[", "]")
+}
+
+/// Read an immediate member as raw JSON, or "null" if absent.
+fun field(view string raw, view string name) -> string {
+    var members = parts(raw, "{", "}")
+    for (var member in members) {
+        var end = 1
+        while (end < strings.length(member) && strings.char_code(member, end) != 34) {
+            if (strings.char_code(member, end) == 92) { end = end + 1 }
+            end = end + 1
+        }
+        var key = text(strings.substring(member, 0, end + 1))
+        if (key == name) {
+            var separator = strings.index_of(member, ":", end + 1)
+            if (separator < 0) { throw "neucord: malformed JSON member" }
+            return strings.trim(strings.substring(member, separator + 1, -1))
+        }
+    }
+    return "null"
+}
+
+/// Decode a string-valued object member.
+fun string_field(view string document, view string name) -> string {
+    return text(field(document, name))
+}

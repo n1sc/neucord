@@ -1,0 +1,135 @@
+//! Optional audio transport. Only integers cross the native ABI.
+use arrays
+use fmt
+use strings
+use "json_values.nt"
+use "voice.nt"
+
+extern "C" {
+    long long neucord_audio_open()
+    long long neucord_audio_reset(long long handle)
+    long long neucord_audio_write(long long handle, long long chunk, long long count)
+    long long neucord_audio_command(long long handle)
+    long long neucord_audio_read(long long handle, long long offset)
+    long long neucord_audio_close(long long handle)
+}
+
+private fun check_audio_ffi(int status) -> int {
+    if (status < 0) { throw "neucord: native audio handle or transfer failed" }
+    return status
+}
+
+private fun audio_request(int handle, view string request) -> string {
+    var total = strings.length(request)
+    if (total > 16384) { throw "neucord: audio request is too large" }
+    unsafe { check_audio_ffi(neucord_audio_reset(handle)) }
+    var offset = 0
+    while (offset < total) {
+        var length = total - offset
+        if (length > 7) { length = 7 }
+        var chunk = 0
+        for (var i = 0; i < length; i = i + 1) {
+            chunk = chunk | (strings.char_code(request, offset + i) << (i * 8))
+        }
+        unsafe { check_audio_ffi(neucord_audio_write(handle, chunk, length)) }
+        offset = offset + length
+    }
+
+    var length = 0
+    unsafe { length = check_audio_ffi(neucord_audio_command(handle)) }
+    var array[string] parts = []
+    for (var start = 0; start < length; start = start + 7) {
+        var chunk = 0
+        unsafe { chunk = check_audio_ffi(neucord_audio_read(handle, start)) }
+        var part = ""
+        for (var i = 0; i < 7 && start + i < length; i = i + 1) {
+            part = part + strings.from_char_code((chunk >> (i * 8)) & 255)
+        }
+        arrays.push(parts, part)
+    }
+    var response = strings.join_all(parts, "")
+    unsafe { check_audio_ffi(neucord_audio_reset(handle)) }
+    var error = field(response, "error")
+    if (error != "null") { throw "neucord: " + text(error) }
+    return field(response, "value")
+}
+
+/// A native audio connection owned by one Neutron program. Call shutdown() when finished.
+class DiscordAudio {
+    var int handle
+
+    fun init() {
+        unsafe { this.handle = check_audio_ffi(neucord_audio_open()) }
+    }
+
+    /// Apply the latest Gateway voice events. This queues a connection or disconnect.
+    fun sync(view DiscordVoiceSession voice) {
+        if (!voice.signaling_ready()) {
+            audio_request(this.handle, "{\"op\":\"disconnect\"}")
+            return
+        }
+        var request = "{\"op\":\"connect\",\"guild\":" + quote(voice.guild_id)
+            + ",\"user\":" + quote(voice.user_id)
+            + ",\"channel\":" + quote(voice.channel_id)
+            + ",\"endpoint\":" + quote(voice.endpoint)
+            + ",\"session\":" + quote(voice.session_id)
+            + ",\"token\":" + quote(voice.token) + "}"
+        audio_request(this.handle, request)
+    }
+
+    /// Connection state, playback state and any asynchronous error.
+    fun status() -> string {
+        return audio_request(this.handle, "{\"op\":\"status\"}")
+    }
+
+    fun play_file(view string path) {
+        audio_request(this.handle, "{\"op\":\"play\",\"remote\":false,\"source\":" + quote(path) + "}")
+    }
+
+    fun play_url(view string url) {
+        audio_request(this.handle, "{\"op\":\"play\",\"remote\":true,\"source\":" + quote(url) + "}")
+    }
+
+    fun pause() {
+        audio_request(this.handle, "{\"op\":\"pause\"}")
+    }
+
+    fun resume() {
+        audio_request(this.handle, "{\"op\":\"resume\"}")
+    }
+
+    fun stop() {
+        audio_request(this.handle, "{\"op\":\"stop\"}")
+    }
+
+    fun set_volume(float multiplier) {
+        audio_request(this.handle, "{\"op\":\"volume\",\"volume\":" + fmt.f64_to_str(multiplier) + "}")
+    }
+
+    /// Subscribe to a specific user's incoming Opus packets. Join with deaf=false.
+    fun subscribe(view string user_id) {
+        audio_request(this.handle, "{\"op\":\"subscribe\",\"user\":" + quote(user_id) + "}")
+    }
+
+    fun unsubscribe(view string user_id) {
+        audio_request(this.handle, "{\"op\":\"unsubscribe\",\"user\":" + quote(user_id) + "}")
+    }
+
+    /// Drain buffered packets as JSON with sequence, timestamp and opus_base64 fields.
+    fun receive(view string user_id, int limit) -> string {
+        return audio_request(this.handle, "{\"op\":\"receive\",\"user\":" + quote(user_id)
+            + ",\"limit\":" + fmt.i64_to_str(limit) + "}")
+    }
+
+    /// Disconnect media. The bot leaves the voice channel through Gateway.leave_voice().
+    fun disconnect() {
+        audio_request(this.handle, "{\"op\":\"disconnect\"}")
+    }
+
+    fun shutdown() {
+        if (this.handle >= 0) {
+            unsafe { check_audio_ffi(neucord_audio_close(this.handle)) }
+            this.handle = -1
+        }
+    }
+}

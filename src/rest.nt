@@ -1,0 +1,165 @@
+use arrays
+use fmt
+use http
+use os
+use strings
+use "json_values.nt"
+use "payloads.nt"
+
+fun discord_token() -> string {
+    var token = os.getenv("DISCORD_TOKEN")
+    if (token == "") { throw "neucord: set DISCORD_TOKEN" }
+    return token
+}
+
+fun discord_status(view string response) -> int {
+    return http.status_code(response)
+}
+
+// Some runtime versions return HTTP chunk framing in the body.
+fun discord_body(view string response) -> string {
+    var body = text(field(response, "body"))
+    if (!strings.ends_with(body, "\r\n0\r\n\r\n")) { return body }
+    var array[string] pieces = []
+    var cursor = 0
+    var size = strings.length(body)
+    while (cursor < size) {
+        var end = strings.index_of(body, "\r\n", cursor)
+        if (end <= cursor || end - cursor > 8) { return body }
+        var length = 0
+        for (var i = cursor; i < end; i = i + 1) {
+            var digit = strings.index_of("0123456789abcdef", strings.lower(strings.char_at(body, i)), 0)
+            if (digit < 0) { return body }
+            length = length * 16 + digit
+        }
+        cursor = end + 2
+        if (length == 0 && cursor + 2 == size) { return strings.join_all(pieces, "") }
+        if (length == 0 || cursor + length + 2 > size
+            || strings.substring(body, cursor + length, cursor + length + 2) != "\r\n") {
+            return body
+        }
+        arrays.push(pieces, strings.substring(body, cursor, cursor + length))
+        cursor = cursor + length + 2
+    }
+    return body
+}
+
+fun discord_check(view string response) {
+    var status = discord_status(response)
+    if (status < 200 || status >= 300) {
+        throw "Discord returned HTTP " + fmt.i64_to_str(status) + ": " + discord_body(response)
+    }
+}
+
+fun validate_method(view string method) {
+    if (method != "GET" && method != "POST" && method != "PUT"
+        && method != "PATCH" && method != "DELETE" && method != "HEAD") {
+        throw "neucord: invalid Discord REST method"
+    }
+}
+
+fun validate_route(view string route) {
+    if (!strings.starts_with(route, "/") || strings.starts_with(route, "//")
+        || strings.contains(route, "#") || strings.contains(route, "\\")) {
+        throw "neucord: expected a Discord API-relative route"
+    }
+    for (var i = 0; i < strings.length(route); i = i + 1) {
+        var byte = strings.char_code(route, i)
+        if (byte <= 32 || byte >= 127) { throw "neucord: URL-encode the Discord route" }
+    }
+}
+
+fun validate_auth(view string authorization) {
+    for (var i = 0; i < strings.length(authorization); i = i + 1) {
+        var byte = strings.char_code(authorization, i)
+        if (byte < 32 || byte >= 127 || byte == 34 || byte == 44 || byte == 92) {
+            throw "neucord: invalid Authorization header"
+        }
+    }
+}
+
+fun discord_http(view string base, view string method, view string route, view string body,
+                 view string authorization, view string content_type, view string audit_reason) -> string {
+    validate_method(method)
+    validate_route(route)
+    validate_auth(authorization)
+    if (content_type != "application/json" && content_type != "application/x-www-form-urlencoded") {
+        throw "neucord: invalid request content type"
+    }
+    var headers = "{\"Accept\":\"application/json\",\"Content-Type\":" + quote(content_type)
+    if (authorization != "") { headers = headers + ",\"Authorization\":" + quote(authorization) }
+    if (audit_reason != "") {
+        headers = headers + ",\"X-Audit-Log-Reason\":" + quote(segment(audit_reason))
+    }
+    var options = "{\"follow_redirects\":false,\"timeout_ms\":30000,"
+        + "\"user_agent\":\"DiscordBot (https://discord.com/developers, Neucord 0.1.0)\",\"headers\":" + headers + "}}"
+    return http.request_full(method, copy(base) + copy(route), body, options)
+}
+
+fun discord_retry_delay(view string response) -> int {
+    if (discord_status(response) != 429) { return 0 }
+    var body = discord_body(response)
+    if (!strings.starts_with(strings.trim(body), "{")) { return 0 }
+    var seconds = field(body, "retry_after")
+    var period = strings.index_of(seconds, ".", 0)
+    var whole = copy(seconds)
+    var fraction = ""
+    if (period >= 0) {
+        whole = strings.substring(seconds, 0, period)
+        fraction = strings.substring(seconds, period + 1, -1)
+    }
+    if (whole == "" || strings.length(whole) > 2) { return 0 }
+    for (var i = 0; i < strings.length(whole); i = i + 1) {
+        var digit = strings.char_code(whole, i)
+        if (digit < 48 || digit > 57) { return 0 }
+    }
+    var delay = fmt.to_int(whole) * 1000
+    var place = 100
+    for (var i = 0; i < strings.length(fraction); i = i + 1) {
+        var digit = strings.char_code(fraction, i)
+        if (digit < 48 || digit > 57) { return 0 }
+        delay = delay + (digit - 48) * place
+        place = place / 10
+    }
+    if (delay > 60000) { return 0 }
+    return delay + 1
+}
+
+fun discord_bot_auth(view string token) -> string {
+    if (token == "" || strings.contains(token, " ")) { throw "neucord: invalid bot token" }
+    return "Bot " + copy(token)
+}
+
+async fun discord_request_at(string base, string method, string route, string body, string authorization,
+                             string content_type, string audit_reason) -> string {
+    var int attempts = 0
+    while (attempts < 3) {
+        var string response = discord_http(base, method, route, body, authorization, content_type, audit_reason)
+        var int delay = discord_retry_delay(response)
+        if (delay == 0) { return response }
+        await async.sleep(delay)
+        attempts = attempts + 1
+    }
+    return discord_http(base, method, route, body, authorization, content_type, audit_reason)
+}
+
+/// Awaitable Discord REST with an optional Bot, Bearer or Basic Authorization value.
+async fun discord_request(string method, string route, string body, string authorization,
+                          string content_type, string audit_reason) -> string {
+    var string response = await discord_request_at("https://discord.com/api/v10", copy(method),
+        copy(route), copy(body), copy(authorization), copy(content_type), copy(audit_reason))
+    return response
+}
+
+/// Call any Discord Bot API route. An empty body sends no request content.
+async fun discord_rest(string token, string method, string route, string body) -> string {
+    var string auth = discord_bot_auth(token)
+    var string response = await discord_request(copy(method), copy(route), copy(body), copy(auth), "application/json", "")
+    return response
+}
+
+async fun send_message(string token, string channel_id, string payload) -> string {
+    var string route = "/channels/" + segment(channel_id) + "/messages"
+    var string response = await discord_rest(copy(token), "POST", copy(route), copy(payload))
+    return response
+}

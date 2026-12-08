@@ -1,0 +1,62 @@
+use fmt
+use "json_values.nt"
+use "payloads.nt"
+use "rest.nt"
+
+fun slash_command(view string name, view string description, view string options) -> string {
+    var payload = "{\"type\":1,\"name\":" + quote(name) + ",\"description\":" + quote(description)
+    if (options != "") { payload = payload + ",\"options\":" + copy(options) }
+    return payload + "}"
+}
+
+fun command_route(view string application, view string guild) -> string {
+    var route = "/applications/" + segment(application)
+    if (guild != "") { route = route + "/guilds/" + segment(guild) }
+    return route + "/commands"
+}
+
+async fun upsert_command(string token, string application, string guild, string command) -> string {
+    var string route = command_route(application, guild)
+    var string response = await discord_rest(copy(token), "POST", copy(route), copy(command))
+    return response
+}
+
+async fun replace_commands(string token, string application, string guild, string commands) -> string {
+    var string route = command_route(application, guild)
+    var string response = await discord_rest(copy(token), "PUT", copy(route), copy(commands))
+    return response
+}
+
+fun interaction_callback(int kind, view string data) -> string {
+    var payload = "{\"type\":" + fmt.i64_to_str(kind)
+    if (data != "") { payload = payload + ",\"data\":" + copy(data) }
+    return payload + "}"
+}
+
+/// Respond to a Gateway interaction. Kinds include replies, defers, updates, autocomplete and modals.
+async fun respond(string interaction, string token, int kind, string data) -> string {
+    var string route = "/interactions/" + segment(interaction) + "/" + segment(token) + "/callback"
+    var string body = interaction_callback(kind, data)
+    var string response = await discord_request("POST", copy(route), copy(body), "", "application/json", "")
+    return response
+}
+
+async fun reply(string interaction, string token, string payload) -> string {
+    var string response = await respond(copy(interaction), copy(token), 4, copy(payload))
+    return response
+}
+
+async fun defer_reply(string interaction, string token, bool ephemeral) -> string {
+    var string data = ""
+    if (ephemeral) { data = "{\"flags\":64}" }
+    var string response = await respond(copy(interaction), copy(token), 5, copy(data))
+    return response
+}
+
+/// Empty message ID executes the webhook. Use "@original" or a snowflake for a message route.
+async fun discord_webhook(string method, string webhook_id, string token, string message_id, string data) -> string {
+    var string route = "/webhooks/" + segment(webhook_id) + "/" + segment(token)
+    if (message_id != "") { route = route + "/messages/" + segment(message_id) }
+    var string response = await discord_request(copy(method), copy(route), copy(data), "", "application/json", "")
+    return response
+}

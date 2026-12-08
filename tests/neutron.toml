@@ -1,0 +1,5 @@
+[package]
+name = "neucord-tests"
+entry = "main.nt"
+output = "neucord-tests"
+compiler = "^0.1"

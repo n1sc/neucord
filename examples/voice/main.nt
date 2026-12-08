@@ -1,0 +1,82 @@
+use neucord
+use ".ntsc/neucord/src/audio.nt"
+use ".ntsc/neucord/src/gateway.nt"
+use arrays
+use fmt
+use os
+use time
+
+fun wait_for_bot(view mut DiscordGateway bot) -> string {
+    var deadline = time.now() + 30000.0
+    while (time.now() < deadline) {
+        var event = bot.next_event()
+        if (event != "" && event_name(event) == "READY") {
+            return string_field(field(event_data(event), "user"), "id")
+        }
+        time.sleep(25)
+    }
+    throw "Discord did not send READY: " + bot.last_error
+}
+
+fun play_clip(view mut DiscordGateway bot, view mut DiscordVoiceSession voice,
+              view mut DiscordAudio audio, view string channel, view string path, view string capture_user) {
+    if (!bot.join_voice(voice, channel, false, capture_user == "")) {
+        throw "could not send the voice join"
+    }
+
+    var started = false
+    var deadline = time.now() + 60000.0
+    while (true) {
+        var event = bot.next_event()
+        if (event != "" && voice.observe(event)) { audio.sync(voice) }
+
+        var status = audio.status()
+        var error = field(status, "error")
+        if (error != "null") { throw text(error) }
+        var connection = string_field(status, "connection")
+        if (!started && connection == "ready") {
+            if (capture_user != "") { audio.subscribe(capture_user) }
+            audio.play_file(path)
+            say("Playing audio in Discord")
+            started = true
+            time.sleep(25)
+        } else if (started) {
+            if (connection != "ready") { throw "voice connection ended during playback" }
+            if (capture_user != "") {
+                var received = audio.receive(capture_user, 25)
+                var count = arrays.length(items(field(received, "packets")))
+                if (count > 0) { say("Received Opus packets " + fmt.i64_to_str(count)) }
+            }
+            if (string_field(status, "playback") == "idle") { return; }
+        } else if (time.now() > deadline) {
+            throw "Discord voice did not become ready"
+        }
+        time.sleep(25)
+    }
+}
+
+fun main() {
+    var guild = os.getenv("DISCORD_GUILD_ID")
+    var channel = os.getenv("DISCORD_VOICE_CHANNEL_ID")
+    var path = os.getenv("NEUCORD_AUDIO_FILE")
+    var capture_user = os.getenv("NEUCORD_CAPTURE_USER_ID")
+    if (guild == "" || channel == "" || path == "") {
+        throw "set DISCORD_GUILD_ID, DISCORD_VOICE_CHANNEL_ID and NEUCORD_AUDIO_FILE"
+    }
+
+    var bot = discord_gateway(discord_token(), 129)
+    var user = wait_for_bot(bot)
+    var voice = DiscordVoiceSession(guild, user)
+    var audio = DiscordAudio()
+    try {
+        play_clip(bot, voice, audio, channel, path, capture_user)
+    } catch (error) {
+        audio.shutdown()
+        bot.leave_voice(voice)
+        bot.shutdown()
+        throw copy(error)
+    }
+    audio.shutdown()
+    bot.leave_voice(voice)
+    bot.shutdown()
+}

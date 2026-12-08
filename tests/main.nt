@@ -1,0 +1,134 @@
+use neucord
+use fmt
+use net
+use strings
+use testing
+
+fun fixture_response(int client, int attempt) {
+    var line = net.recv_line(client)
+    testing.assert_eq(strings.trim(line), "POST /channels/123/messages HTTP/1.1")
+    var length = 0
+    var auth = ""
+    var content_type = ""
+    var audit = ""
+    while (true) {
+        line = net.recv_line(client)
+        if (strings.trim(line) == "") { break }
+        if (strings.starts_with(line, "Content-Length: ")) {
+            length = fmt.to_int(strings.trim(strings.substring(line, 16, -1)))
+        } else if (strings.starts_with(line, "Authorization: ")) {
+            auth = strings.trim(line)
+        } else if (strings.starts_with(line, "Content-Type: ") && content_type == "") {
+            content_type = strings.trim(line)
+        } else if (strings.starts_with(line, "X-Audit-Log-Reason: ")) {
+            audit = strings.trim(line)
+        }
+    }
+    testing.assert_eq(auth, "Authorization: Bot unit-test-token")
+    testing.assert_eq(content_type, "Content-Type: application/json")
+    testing.assert_eq(audit, "X-Audit-Log-Reason: test%20reason")
+    var payload = ""
+    while (strings.length(payload) < length) {
+        var part = net.recv(client, length - strings.length(payload))
+        if (part == "") { throw "incomplete HTTP request body" }
+        payload = payload + part
+    }
+    testing.assert_eq(text(field(payload, "content")), "Hello 🐈")
+    var body = "{\"retry_after\":0.025}"
+    var status = "429 Too Many Requests"
+    if (attempt == 1) {
+        body = "{\"id\":\"9551\",\"content\":\"Hello 🐈 \\\"quoted\\\"\"}"
+        status = "200 OK"
+    }
+    var response = "HTTP/1.1 " + status + "\r\nContent-Type: application/json\r\nContent-Length: "
+        + fmt.i64_to_str(strings.length(body)) + "\r\nConnection: close\r\n\r\n" + body
+    net.send(client, response)
+    net.close(client)
+}
+
+async fun fixture(int listener, chan[int] done) {
+    var int first = await net.accept_async(listener)
+    fixture_response(first, 0)
+    var int second = await net.accept_async(listener)
+    fixture_response(second, 1)
+    net.close(listener)
+    1 |> done
+}
+
+fun check_payloads() {
+    var embed = Embed("Title", "Description")
+    embed.color = 16777215
+    embed.add_field("field", "hello \n 🐈", true)
+    var payload = message("text", "[" + embed.to_json() + "]", "[]")
+    var embeds = items(field(payload, "embeds"))
+    testing.assert_eq(field(embeds[0], "color"), "16777215")
+    var fields = items(field(embeds[0], "fields"))
+    testing.assert_eq(text(field(fields[0], "value")), "hello \n 🐈")
+    testing.assert_eq(text("\"\\ud83d\\udc08\""), "🐈")
+    testing.assert_eq(text(quote(strings.from_char_code(1))), strings.from_char_code(1))
+    testing.assert_eq(segment("🐈:name"), "%f0%9f%90%88%3aname")
+    testing.assert_eq(discord_body("{\"status\":200,\"body\":\"2\\r\\n{}\\r\\n0\\r\\n\\r\\n\"}"), "{}")
+    var command = slash_command("ping", "Send a ping", "[]")
+    testing.assert_eq(field(command, "name"), "\"ping\"")
+    testing.assert_eq(command_route("42", "12"), "/applications/42/guilds/12/commands")
+    testing.assert_eq(interaction_callback(5, "{\"flags\":64}"), "{\"type\":5,\"data\":{\"flags\":64}}")
+}
+
+fun check_voice() {
+    var voice = DiscordVoiceSession("12", "34")
+    var state = "{\"t\":\"VOICE_STATE_UPDATE\",\"d\":{\"guild_id\":\"12\",\"user_id\":\"34\",\"channel_id\":\"56\",\"session_id\":\"session\"}}"
+    var server = "{\"t\":\"VOICE_SERVER_UPDATE\",\"d\":{\"guild_id\":\"12\",\"endpoint\":\"voice.discord.media\",\"token\":\"voice-token\"}}"
+    var lost_server = "{\"t\":\"VOICE_SERVER_UPDATE\",\"d\":{\"guild_id\":\"12\",\"endpoint\":null,\"token\":\"stale\"}}"
+    testing.assert_eq(field(voice_state_payload("12", "", false, false), "channel_id"), "null")
+    testing.assert_eq(field(voice_state_payload("12", "56", true, false), "self_mute"), "true")
+
+    testing.assert_true(!voice.observe(server))
+    voice.expect_channel("56")
+    testing.assert_true(voice.observe(server))
+    testing.assert_true(!voice.signaling_ready())
+    testing.assert_true(!voice.observe(strings.replace(state, "\"34\"", "\"99\"")))
+    testing.assert_true(voice.observe(state))
+    testing.assert_true(voice.signaling_ready())
+    testing.assert_eq(voice.session_id, "session")
+    testing.assert_eq(voice.token, "voice-token")
+
+    testing.assert_true(voice.observe(lost_server))
+    testing.assert_true(!voice.signaling_ready())
+    testing.assert_eq(voice.token, "")
+    voice.expect_channel("57")
+    testing.assert_true(!voice.observe(state))
+    testing.assert_true(voice.observe(strings.replace(state, "\"56\"", "\"57\"")))
+    testing.assert_true(!voice.signaling_ready())
+    testing.assert_true(voice.observe(server))
+    testing.assert_true(voice.signaling_ready())
+    testing.assert_true(voice.observe(strings.replace(state, "\"56\"", "null")))
+    testing.assert_true(!voice.signaling_ready())
+    testing.assert_eq(voice.session_id, "")
+    testing.assert_eq(voice.endpoint, "")
+
+    voice.expect_channel("56")
+    testing.assert_true(voice.observe(state))
+    testing.assert_true(voice.observe(server))
+    testing.assert_true(voice.observe("{\"t\":\"READY\",\"d\":{\"user\":{\"id\":\"34\"}}}"))
+    testing.assert_true(!voice.signaling_ready())
+    testing.assert_eq(voice.requested_channel, "")
+}
+
+async fun main() -> int {
+    check_payloads()
+    check_voice()
+    var int listener = net.tcp_listen(0)
+    var chan[int] done = chan.new(1)
+    var string base = "http://127.0.0.1:" + fmt.i64_to_str(net.local_port(listener))
+    var string payload = message("Hello 🐈", "", "")
+    go fixture(listener, done)
+    var string response = await discord_request_at(copy(base), "POST", "/channels/123/messages",
+        copy(payload), "Bot unit-test-token", "application/json", "test reason")
+    testing.assert_eq(discord_status(response), 200)
+    marker <| done
+    close(done)
+    testing.assert_eq(marker, 1)
+    testing.assert_eq(text(field(discord_body(response), "content")), "Hello 🐈 \"quoted\"")
+    say("Neucord REST, payload and voice signaling tests passed")
+    return 0
+}

@@ -1,0 +1,133 @@
+//! Voice membership and negotiation state received through the main Discord Gateway.
+use strings
+use "json_values.nt"
+use "payloads.nt"
+
+fun voice_id(view string value) -> bool {
+    var size = strings.length(value)
+    if (size < 1 || size > 20 || strings.char_code(value, 0) == 48) { return false }
+    for (var i = 0; i < size; i = i + 1) {
+        var digit = strings.char_code(value, i)
+        if (digit < 48 || digit > 57) { return false }
+    }
+    return true
+}
+
+fun voice_state_payload(view string guild_id, view string channel_id, bool mute, bool deaf) -> string {
+    if (!voice_id(guild_id) || (channel_id != "" && !voice_id(channel_id))) {
+        throw "neucord: invalid voice guild or channel ID"
+    }
+    var channel = "null"
+    if (channel_id != "") { channel = quote(channel_id) }
+    return "{\"guild_id\":" + quote(guild_id) + ",\"channel_id\":" + channel
+        + ",\"self_mute\":" + bool_value(mute) + ",\"self_deaf\":" + bool_value(deaf) + "}"
+}
+
+/// Tracks one guild's main Gateway voice negotiation for the bot user.
+class DiscordVoiceSession {
+    var string guild_id
+    var string user_id
+    var string channel_id
+    var string session_id
+    var string endpoint
+    var string token
+    var string requested_channel
+
+    fun init(view string guild_id, view string bot_user_id) {
+        if (!voice_id(guild_id) || !voice_id(bot_user_id)) {
+            throw "neucord: invalid voice guild or bot user ID"
+        }
+        this.guild_id = copy(guild_id)
+        this.user_id = copy(bot_user_id)
+        this.channel_id = ""
+        this.session_id = ""
+        this.endpoint = ""
+        this.token = ""
+        this.requested_channel = ""
+    }
+
+    fun clear_server() {
+        this.endpoint = ""
+        this.token = ""
+    }
+
+    /// Clear old voice credentials after sending a Gateway voice command.
+    fun expect_channel(view string channel_id) {
+        if (channel_id != "" && !voice_id(channel_id)) {
+            throw "neucord: invalid voice channel ID"
+        }
+        this.requested_channel = copy(channel_id)
+        this.channel_id = ""
+        this.session_id = ""
+        this.clear_server()
+    }
+
+    /// True once both voice events arrived. This refers to signaling only.
+    fun signaling_ready() -> bool {
+        return this.channel_id != "" && this.session_id != "" && this.endpoint != "" && this.token != ""
+    }
+
+    fun observe_state(view string data) -> bool {
+        if (field(data, "user_id") != quote(this.user_id)) { return false }
+        var channel = field(data, "channel_id")
+        if (channel == "null") {
+            if (this.channel_id != "") { this.expect_channel("") }
+            return true
+        }
+        if (this.requested_channel == "") { return false }
+        if (channel != quote(this.requested_channel)) {
+            // An external move invalidates the credentials for the tracked channel.
+            if (this.channel_id != "") { this.expect_channel("") }
+            return false
+        }
+        var session = field(data, "session_id")
+        if (session == "null") { return false }
+        var session_id = text(session)
+        if (session_id == "") { return false }
+        this.channel_id = copy(this.requested_channel)
+        this.session_id = copy(session_id)
+        return true
+    }
+
+    fun observe_server(view string data) -> bool {
+        if (this.requested_channel == "") { return false }
+        var endpoint = field(data, "endpoint")
+        if (endpoint == "null") {
+            this.clear_server()
+            return true
+        }
+        var token = field(data, "token")
+        if (token == "null") {
+            this.clear_server()
+            return false
+        }
+        this.endpoint = text(endpoint)
+        this.token = text(token)
+        return true
+    }
+
+    /// Feed raw packets from DiscordGateway.next_event(). Both event orders are supported.
+    fun observe(view string packet) -> bool {
+        var kind = field(packet, "t")
+        if (kind != "\"VOICE_STATE_UPDATE\"" && kind != "\"VOICE_SERVER_UPDATE\""
+            && kind != "\"GUILD_DELETE\"" && kind != "\"READY\"") { return false }
+        var data = field(packet, "d")
+        if (kind == "\"READY\"") {
+            if (field(field(data, "user"), "id") == quote(this.user_id)) {
+                this.expect_channel("")
+                return true
+            }
+            return false
+        }
+        if (kind == "\"GUILD_DELETE\"") {
+            if (field(data, "id") == quote(this.guild_id)) {
+                this.expect_channel("")
+                return true
+            }
+            return false
+        }
+        if (field(data, "guild_id") != quote(this.guild_id)) { return false }
+        if (kind == "\"VOICE_STATE_UPDATE\"") { return this.observe_state(data) }
+        return this.observe_server(data)
+    }
+}

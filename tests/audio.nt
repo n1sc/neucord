@@ -1,0 +1,41 @@
+use neucord
+use ".ntsc/neucord/src/audio.nt"
+use strings
+use testing
+
+fun check_audio() {
+    var audio = DiscordAudio()
+    var other = DiscordAudio()
+    var voice = DiscordVoiceSession("12", "34")
+    audio.sync(voice)
+    testing.assert_eq(string_field(audio.status(), "connection"), "disconnected")
+    testing.assert_eq(string_field(audio.status(), "playback"), "idle")
+    try {
+        audio.play_file("greeting-🐈.wav")
+        throw "expected playback to require a connection"
+    } catch (error) {
+        testing.assert_true(strings.contains(error, "voice connection is not ready"))
+    }
+    try {
+        audio.set_volume(6.0)
+        throw "expected invalid volume to fail"
+    } catch (error) {
+        testing.assert_true(strings.contains(error, "volume must be between 0 and 5"))
+    }
+    audio.disconnect()
+    audio.shutdown()
+    audio.shutdown()
+    try {
+        audio.status()
+        throw "expected a closed player to reject commands"
+    } catch (error) {
+        testing.assert_true(strings.contains(error, "native audio handle or transfer failed"))
+    }
+    testing.assert_eq(string_field(other.status(), "connection"), "disconnected")
+    other.shutdown()
+}
+
+fun main() {
+    check_audio()
+    say("Neucord native audio FFI tests passed")
+}

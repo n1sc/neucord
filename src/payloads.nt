@@ -1,0 +1,81 @@
+use fmt
+use strings
+use "json_values.nt"
+
+/// Build a message with mentions disabled by default. Pass "" to omit optional arrays.
+fun message(view string content, view string embeds, view string components) -> string {
+    var payload = "{\"content\":" + quote(content) + ",\"allowed_mentions\":{\"parse\":[]}"
+    if (embeds != "") { payload = payload + ",\"embeds\":" + copy(embeds) }
+    if (components != "") { payload = payload + ",\"components\":" + copy(components) }
+    return payload + "}"
+}
+
+class Embed {
+    var string title
+    var string description
+    var string url
+    var string timestamp
+    var string footer
+    var string image
+    var string thumbnail
+    var string author
+    var string fields
+    var int color
+
+    fun init(view string heading, view string content) {
+        this.title = copy(heading)
+        this.description = copy(content)
+        this.url = ""
+        this.timestamp = ""
+        this.footer = ""
+        this.image = ""
+        this.thumbnail = ""
+        this.author = ""
+        this.fields = ""
+        this.color = -1
+    }
+
+    fun add_field(view string name, view string value, bool inline_field) {
+        if (this.fields != "") { this.fields = this.fields + "," }
+        this.fields = this.fields + "{\"name\":" + quote(name) + ",\"value\":"
+            + quote(value) + ",\"inline\":" + bool_value(inline_field) + "}"
+    }
+
+    fun to_json() -> string {
+        var out = "{\"type\":\"rich\""
+        if (this.title != "") { out = out + ",\"title\":" + quote(this.title) }
+        if (this.description != "") { out = out + ",\"description\":" + quote(this.description) }
+        if (this.url != "") { out = out + ",\"url\":" + quote(this.url) }
+        if (this.timestamp != "") { out = out + ",\"timestamp\":" + quote(this.timestamp) }
+        if (this.footer != "") { out = out + ",\"footer\":" + this.footer }
+        if (this.image != "") { out = out + ",\"image\":{\"url\":" + quote(this.image) + "}" }
+        if (this.thumbnail != "") { out = out + ",\"thumbnail\":{\"url\":" + quote(this.thumbnail) + "}" }
+        if (this.author != "") { out = out + ",\"author\":" + this.author }
+        if (this.fields != "") { out = out + ",\"fields\":[" + this.fields + "]" }
+        if (this.color >= 0) {
+            if (this.color > 16777215) { throw "neucord: embed color is out of range" }
+            out = out + ",\"color\":" + fmt.i64_to_str(this.color)
+        }
+        return out + "}"
+    }
+}
+
+fun bool_value(bool flag) -> string {
+    if (flag) { return "true" }
+    return "false"
+}
+
+/// Encode one dynamic REST path segment, including emoji and Unicode.
+fun segment(view string value) -> string {
+    var out = ""
+    for (var i = 0; i < strings.length(value); i = i + 1) {
+        var ch = strings.char_code(value, i)
+        if ((ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || (ch >= 48 && ch <= 57)
+            || ch == 45 || ch == 46 || ch == 95 || ch == 126) {
+            out = out + strings.from_char_code(ch)
+        } else {
+            out = out + "%" + hex_byte(ch)
+        }
+    }
+    return out
+}

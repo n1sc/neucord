@@ -1,0 +1,54 @@
+use neucord
+use ".ntsc/neucord/src/gateway.nt"
+use os
+use testing
+use time
+
+fun check_session() {
+    var bot = discord_gateway("unit-test-token", 129)
+    var voice = DiscordVoiceSession("12", "34")
+    testing.assert_true(!bot.join_voice(voice, "56", false, false))
+    testing.assert_eq(voice.requested_channel, "")
+    testing.assert_true(!bot.leave_voice(voice))
+    var packet = "{\"op\":0,\"s\":23,\"t\":\"READY\",\"d\":{\"session_id\":\"abc\",\"resume_gateway_url\":\"wss://gateway.discord.gg\"}}"
+    testing.assert_eq(bot.process_packet(packet), packet)
+    testing.assert_eq(bot.session, "abc")
+    testing.assert_eq(bot.sequence, "23")
+    testing.assert_eq(event_name(packet), "READY")
+    testing.assert_eq(string_field(event_data(packet), "session_id"), "abc")
+    testing.assert_eq(gateway_url(bot.resume_url), "wss://gateway.discord.gg/?v=10&encoding=json")
+    bot.process_packet("{\"op\":9,\"d\":true}")
+    testing.assert_eq(bot.session, "abc")
+    bot.process_packet("{\"op\":9,\"d\":false}")
+    testing.assert_eq(bot.session, "")
+    testing.assert_eq(bot.sequence, "null")
+    testing.assert_eq(gateway_packet(1, "null"), "{\"op\":1,\"d\":null}")
+    bot.shutdown()
+}
+
+fun check_hello() {
+    var bot = discord_gateway("unused", 1)
+    bot.open_socket()
+    var packet = ""
+    var deadline = time.now() + 5000.0
+    while (packet == "" && time.now() < deadline) {
+        packet = receive_gateway_packet(bot.socket)
+        if (packet == "") { time.sleep(25) }
+    }
+    testing.assert_true(packet != "")
+    testing.assert_eq(field(packet, "op"), "10")
+    bot.disconnect(0.0)
+    say("Discord TLS WebSocket HELLO passed")
+}
+
+async fun main() -> int {
+    check_session()
+    say("Neucord Gateway session tests passed")
+    if (os.getenv("NEUCORD_LIVE_GATEWAY") == "1") {
+        var string response = await discord_request("GET", "/gateway", "", "", "application/json", "")
+        discord_check(response)
+        testing.assert_eq(string_field(discord_body(response), "url"), "wss://gateway.discord.gg")
+        check_hello()
+    }
+    return 0
+}

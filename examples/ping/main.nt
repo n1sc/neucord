@@ -1,0 +1,70 @@
+use neucord
+use ".ntsc/neucord/src/gateway.nt"
+use os
+
+async fun register_ping(string bot_token, string ready, string guild) {
+    var string app = string_field(field(ready, "application"), "id")
+    var string command = slash_command("ping", "Check whether the bot is online", "")
+    var string response = await upsert_command(copy(bot_token), copy(app), copy(guild), copy(command))
+    discord_check(response)
+}
+
+fun ping_embed() -> string {
+    var embed = Embed("Pong!", "Neucord is online.")
+    embed.color = 5793266
+    return message("", "[" + embed.to_json() + "]", "")
+}
+
+async fun answer_ping(string interaction) {
+    var string id = string_field(interaction, "id")
+    var string token = string_field(interaction, "token")
+    var string response = await reply(copy(id), copy(token), ping_embed())
+    discord_check(response)
+}
+
+fun message_ping_channel(view string data) -> string {
+    var content = field(data, "content")
+    if (content == "null" || text(content) != "!ping") { return "" }
+    if (field(data, "webhook_id") != "null") { return "" }
+    var author = field(data, "author")
+    if (author == "null" || field(author, "bot") == "true") { return "" }
+    return string_field(data, "channel_id")
+}
+
+async fun answer_message_ping(string token, string channel) {
+    var string response = await send_message(copy(token), copy(channel), ping_embed())
+    discord_check(response)
+}
+
+fun dispatch(view string packet, view string token, view string guild) {
+    var data = event_data(packet)
+    var name = event_name(packet)
+    if (name == "READY") {
+        go register_ping(copy(token), copy(data), copy(guild))
+    } else if (name == "INTERACTION_CREATE" && field(data, "type") == "2") {
+        if (string_field(field(data, "data"), "name") == "ping") {
+            go answer_ping(copy(data))
+        }
+    } else if (name == "MESSAGE_CREATE") {
+        var channel = message_ping_channel(data)
+        if (channel != "") { go answer_message_ping(copy(token), channel) }
+    }
+}
+
+async fun main() -> int {
+    var string token = discord_token()
+    var string guild = os.getenv("DISCORD_GUILD_ID")
+    var int guilds = 1
+    var int guild_messages = 512
+    var int message_content = 32768
+    var DiscordGateway bot = discord_gateway(token, guilds | guild_messages | message_content)
+    while (true) {
+        var string packet = bot.next_event()
+        if (packet == "") {
+            await async.sleep(25)
+        } else {
+            dispatch(packet, token, guild)
+        }
+    }
+    return 0
+}

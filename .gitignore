@@ -1,0 +1,7 @@
+.ntsc/
+build/
+target/
+*.o
+*.a
+*.so
+*.exe

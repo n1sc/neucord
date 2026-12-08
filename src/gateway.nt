@@ -1,0 +1,263 @@
+//! Optional Discord Gateway. Uses the websocket package for verified WSS.
+use fmt
+use random
+use strings
+use time
+use websocket
+use "json_values.nt"
+use "payloads.nt"
+use "rest.nt"
+use "voice.nt"
+
+fun gateway_packet(int opcode, view string data) -> string {
+    return "{\"op\":" + fmt.i64_to_str(opcode) + ",\"d\":" + copy(data) + "}"
+}
+
+fun event_name(view string packet) -> string {
+    return text(field(packet, "t"))
+}
+
+fun event_data(view string packet) -> string {
+    return field(packet, "d")
+}
+
+fun gateway_url(view string base) -> string {
+    var parsed = websocket.parse_url(base)
+    if (!parsed.secure || (parsed.host != "gateway.discord.gg" && !strings.ends_with(parsed.host, ".discord.gg"))) {
+        throw "neucord: expected a Discord Gateway URL"
+    }
+    return "wss://" + parsed.host + "/?v=10&encoding=json"
+}
+
+fun receive_gateway_packet(view mut websocket::Connection socket) -> string {
+    var frame = websocket.empty_frame()
+    var packet = ""
+    if (socket.receive_message_nonblocking(frame) && frame.is_text()) {
+        packet = frame.payload_text()
+    }
+    return packet
+}
+
+class DiscordGateway {
+    var websocket::Connection socket
+    var string token
+    var int intents
+    var int shard
+    var int shard_count
+    var string session
+    var string resume_url
+    var string sequence
+    var string last_error
+    var float interval
+    var float heartbeat_due
+    var float connect_due
+    var float opened
+    var float identified
+    var float command_window
+    var int sent
+    var int failures
+    var bool awaiting_ack
+    var bool stopped
+
+    fun init(view string token, int intents, int shard, int shard_count) {
+        if (intents < 0 || shard_count < 1 || shard < 0 || shard >= shard_count) {
+            throw "neucord: invalid Gateway intents or shard configuration"
+        }
+        discord_bot_auth(token)
+        this.token = copy(token)
+        this.intents = intents
+        this.shard = shard
+        this.shard_count = shard_count
+        this.socket = websocket.Connection(-1, "")
+        this.socket.open = false
+        this.session = ""
+        this.resume_url = ""
+        this.sequence = "null"
+        this.last_error = ""
+        this.interval = 0.0
+        this.heartbeat_due = 0.0
+        this.connect_due = 0.0
+        this.opened = 0.0
+        this.identified = 0.0
+        this.command_window = 0.0
+        this.sent = 0
+        this.failures = 0
+        this.awaiting_ack = false
+        this.stopped = false
+    }
+
+    fun reset_session() {
+        this.session = ""
+        this.resume_url = ""
+        this.sequence = "null"
+    }
+
+    fun disconnect(float delay) {
+        this.socket.close_socket()
+        this.interval = 0.0
+        this.awaiting_ack = false
+        this.connect_due = time.now() + delay
+    }
+
+    fun open_socket() {
+        var url = "wss://gateway.discord.gg/?v=10&encoding=json"
+        if (this.resume_url != "") { url = gateway_url(this.resume_url) }
+        this.socket = websocket.connect(url)
+        this.last_error = ""
+        this.opened = time.now()
+        this.command_window = this.opened
+        this.sent = 0
+    }
+
+    fun prepare_socket() -> bool {
+        if (this.socket.open) { return true }
+        if (time.now() < this.connect_due) { return false }
+        if (this.session == "" && time.now() < this.identified + 5000.0) { return false }
+        try {
+            this.open_socket()
+            return true
+        } catch (err) {
+            this.last_error = copy(err)
+            this.failures = this.failures + 1
+            var delay = 1000.0
+            if (this.failures > 4) { delay = 30000.0 }
+            this.disconnect(delay)
+            return false
+        }
+    }
+
+    fun identify() -> bool {
+        if (this.session != "") {
+            var resume = "{\"token\":" + quote(this.token) + ",\"session_id\":"
+                + quote(this.session) + ",\"seq\":" + this.sequence + "}"
+            return this.socket.send_text(gateway_packet(6, resume))
+        }
+        this.identified = time.now()
+        var identify = "{\"token\":" + quote(this.token)
+            + ",\"intents\":" + fmt.i64_to_str(this.intents)
+            + ",\"properties\":{\"os\":\"neutron\",\"browser\":\"neucord\",\"device\":\"neucord\"}"
+            + ",\"shard\":[" + fmt.i64_to_str(this.shard) + "," + fmt.i64_to_str(this.shard_count) + "]}"
+        return this.socket.send_text(gateway_packet(2, identify))
+    }
+
+    fun heartbeat() {
+        if (!this.socket.send_text(gateway_packet(1, this.sequence))) {
+            this.disconnect(1000.0)
+            return
+        }
+        this.awaiting_ack = true
+        this.heartbeat_due = time.now() + this.interval
+    }
+
+    fun close_frame(int code) {
+        if (code == 4007 || code == 4009) { this.reset_session() }
+        this.disconnect(1000.0)
+        if (code == 4004 || (code >= 4010 && code <= 4014)) {
+            this.stopped = true
+            throw "neucord: Discord closed the Gateway with code " + fmt.i64_to_str(code)
+        }
+    }
+
+    fun process_packet(view string packet) -> string {
+        var opcode = field(packet, "op")
+        if (opcode == "0") {
+            this.sequence = field(packet, "s")
+            var name = event_name(packet)
+            if (name == "READY") {
+                var data = event_data(packet)
+                this.session = text(field(data, "session_id"))
+                this.resume_url = text(field(data, "resume_gateway_url"))
+                this.failures = 0
+            } else if (name == "RESUMED") {
+                this.failures = 0
+            }
+            return copy(packet)
+        }
+        if (opcode == "10") {
+            var data = event_data(packet)
+            this.interval = fmt.to_float(field(data, "heartbeat_interval"))
+            this.heartbeat_due = time.now() + this.interval * random.float()
+            if (!this.identify()) { this.disconnect(1000.0) }
+        } else if (opcode == "11") {
+            this.awaiting_ack = false
+        } else if (opcode == "1") {
+            this.heartbeat()
+        } else if (opcode == "7") {
+            this.disconnect(1000.0)
+        } else if (opcode == "9") {
+            if (event_data(packet) != "true") { this.reset_session() }
+            this.disconnect(1000.0 + 4000.0 * random.float())
+        }
+        return ""
+    }
+
+    /// Poll for one raw dispatch. Call regularly to service heartbeats and reconnects.
+    fun next_event() -> string {
+        if (this.stopped || !this.prepare_socket()) { return "" }
+        var now = time.now()
+        if (this.interval == 0.0 && now > this.opened + 10000.0) {
+            this.disconnect(1000.0)
+            return ""
+        }
+        var packet = receive_gateway_packet(this.socket)
+        if (this.socket.close_received) {
+            this.close_frame(this.socket.close_code)
+            return ""
+        }
+        var event = ""
+        if (packet != "") { event = this.process_packet(packet) }
+        if (!this.socket.open) {
+            this.disconnect(1000.0)
+            return ""
+        }
+        if (this.interval > 0.0 && now >= this.heartbeat_due) {
+            if (this.awaiting_ack) { this.disconnect(1000.0) } else { this.heartbeat() }
+        }
+        return event
+    }
+
+    /// Send a Gateway command using the current connection.
+    fun send_command(int opcode, view string data) -> bool {
+        if (this.stopped || !this.socket.open || this.session == "") { return false }
+        if (opcode <= 0 || opcode == 1 || opcode == 2 || opcode == 6) {
+            throw "neucord: Gateway lifecycle opcodes are reserved"
+        }
+        var now = time.now()
+        if (now >= this.command_window + 60000.0) {
+            this.command_window = now
+            this.sent = 0
+        }
+        if (this.sent >= 100) { return false }
+        this.sent = this.sent + 1
+        return this.socket.send_text(gateway_packet(opcode, data))
+    }
+
+    /// Update the bot's voice membership. An empty channel ID disconnects it.
+    fun set_voice_state(view string guild, view string channel, bool mute, bool deaf) -> bool {
+        return this.send_command(4, voice_state_payload(guild, channel, mute, deaf))
+    }
+
+    /// Join or move the bot and track the negotiation in voice.
+    fun join_voice(view mut DiscordVoiceSession voice, view string channel, bool mute, bool deaf) -> bool {
+        if (channel == "") { throw "neucord: a voice channel ID is required" }
+        if (!this.set_voice_state(voice.guild_id, channel, mute, deaf)) { return false }
+        if (voice.requested_channel != channel) { voice.expect_channel(channel) }
+        return true
+    }
+
+    fun leave_voice(view mut DiscordVoiceSession voice) -> bool {
+        if (!this.set_voice_state(voice.guild_id, "", false, false)) { return false }
+        voice.expect_channel("")
+        return true
+    }
+
+    fun shutdown() {
+        this.stopped = true
+        this.socket.send_close(1000, "")
+        this.reset_session()
+    }
+}
+
+fun discord_gateway(view string token, int intents) -> DiscordGateway {
+    return DiscordGateway(token, intents, 0, 1)
+}

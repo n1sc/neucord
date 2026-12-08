@@ -1,0 +1,8 @@
+[package]
+name = "neucord"
+entry = "src/lib.nt"
+output = "neucord"
+compiler = "^0.1"
+
+[dependencies]
+websocket = "^0.2"
