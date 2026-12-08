@@ -5,5 +5,5 @@ output = "neucord-voice-demo"
 compiler = "^0.1"
 
 [ffi]
-search_paths = [".ntsc/neucord-native/websocket", ".ntsc/neucord-native/voice/debug"]
+search_paths = [".ntsc/.neucord-native/websocket", ".ntsc/.neucord-native/voice/debug"]
 libraries = ["neucord_voice", "opus", "wsio", "ssl", "crypto", "m", "gcc_s", "util", "rt", "pthread", "dl", "c"]

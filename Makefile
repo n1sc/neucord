@@ -1,5 +1,5 @@
 package_dir := $(dir $(lastword $(MAKEFILE_LIST)))
-native_dir := .ntsc/neucord-native
+native_dir := .ntsc/.neucord-native
 websocket_dir := .ntsc/websocket/native
 
 .PHONY: gateway voice

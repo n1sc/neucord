@@ -5,5 +5,5 @@ output = "neucord-ping"
 compiler = "^0.1"
 
 [ffi]
-search_paths = [".ntsc/neucord-native/websocket"]
+search_paths = [".ntsc/.neucord-native/websocket"]
 libraries = ["wsio", "ssl", "crypto", "c"]

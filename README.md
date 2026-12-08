@@ -50,17 +50,15 @@ Use `segment(value)` for a dynamic route segment. REST retries HTTP 429 response
 
 For live events, import `.ntsc/neucord/src/gateway.nt` alongside `use neucord`. The existing `websocket` package provides WSS and uses its platform OpenSSL helper. REST, message handling and Gateway signaling run in Neutron.
 
-For the [ping example](examples/ping/main.nt), copy its `main.nt` and `neutron.toml` into a project and run:
+For the [ping example](examples/ping/main.nt), copy its `main.nt` and `neutron.toml` into a project, then install Neucord.
 
 ```sh
 ntsc pkg install neucord
-make -f .ntsc/neucord/Makefile gateway
-ntsc run
 ```
 
-The build uses `make`, a C compiler and the OpenSSL development libraries. To enable Gateway in an existing app, use the `[ffi]` settings in the [ping manifest](examples/ping/neutron.toml). The installer fetches the WebSocket package as a dependency.
+Approve Neucord's post-install script to build Gateway and voice together. The build uses `make`, a C compiler, the OpenSSL development libraries, Rust, Cargo, and the Opus development library. For a Gateway-only setup, decline the script and run `make -f .ntsc/neucord/Makefile gateway`. To enable Gateway in an existing app, copy the `[ffi]` settings from the [ping manifest](examples/ping/neutron.toml). The installer fetches the WebSocket package as a dependency.
 
-Enable **Message Content Intent** on the application's **Bot** page in the Discord Developer Portal, then export `DISCORD_TOKEN`. Type `!ping` in a server channel the bot can read and send embeds in. It replies with a **Pong!** embed as soon as the bot is connected. Set `DISCORD_GUILD_ID` to register `/ping` in a test server, or leave it empty for global registration. The example includes the link settings for the WebSocket package.
+Enable **Message Content Intent** on the application's **Bot** page in the Discord Developer Portal, then export `DISCORD_TOKEN` and run `ntsc run`. Type `!ping` in a server channel the bot can read and send embeds in. It replies with a **Pong!** embed as soon as the bot is connected. Set `DISCORD_GUILD_ID` to register `/ping` in a test server, or leave it empty for global registration.
 
 Create a `discord_gateway(token, intents)`, then call `bot.next_event()` regularly from one goroutine. It returns a raw dispatch or an empty string. `event_name(packet)` and `event_data(packet)` read the event. The client handles Identify, heartbeats, and reconnect or resume. Use `DiscordGateway(token, intents, shard, shard_count)` for explicit shard configuration and `bot.shutdown()` to close the connection.
 
@@ -78,14 +76,13 @@ Call `audio.sync(voice)` after `voice.observe(packet)` returns true. Audio conne
 
 Join with `deaf=false` to receive audio. `subscribe(user_id)` enables buffering for that user. `receive(user_id, limit)` drains packets containing `sequence`, `timestamp`, and `opus_base64`, plus a count of dropped packets. Resubscribe after moving to a new voice session. Use `unsubscribe(user_id)` to discard a subscription. Call `audio.shutdown()` to release the player and `bot.leave_voice(voice)` to leave the channel.
 
-The Linux [voice demo](examples/voice/main.nt) joins a configured channel, plays a local file, and leaves when playback finishes. Copy its `main.nt` and `neutron.toml` into a project, then run:
+The Linux [voice demo](examples/voice/main.nt) joins a configured channel, plays a local file, and leaves when playback finishes. Copy its `main.nt` and `neutron.toml` into a project, then install Neucord.
 
 ```sh
 ntsc pkg install neucord
-make -f .ntsc/neucord/Makefile voice
 ```
 
-The voice build also uses Rust, Cargo, and the Opus development library.
+Approve Neucord's post-install script to build the native libraries. With an older version of NTSC, you can run `make -f .ntsc/neucord/Makefile voice` after installing.
 
 Set `DISCORD_TOKEN`, `DISCORD_GUILD_ID`, `DISCORD_VOICE_CHANNEL_ID`, and `NEUCORD_AUDIO_FILE`, then run `ntsc run`. The bot needs permission to connect and speak. Set `NEUCORD_CAPTURE_USER_ID` to also print received Opus packet counts for that user. The [demo manifest](examples/voice/neutron.toml) shows the native library link settings.
 

@@ -6,3 +6,6 @@ compiler = "^0.1"
 
 [dependencies]
 websocket = "^0.2"
+
+[scripts]
+postinstall = ["make", "-f", ".ntsc/neucord/Makefile", "voice"]
