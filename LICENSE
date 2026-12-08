@@ -1,32 +1,196 @@
-Neutron Permissive License (NPL) 1.1
+NEUTRON PUBLIC LICENSE
+Version 2.0
 
 Copyright (c) 2026 yasakei
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, for both open source and commercial purposes.
 
-Conditions:
 
-1. The above copyright notice and this permission notice shall be included
-   in all copies or substantial portions of the Software.
+1. DEFINITIONS
 
-2. Attribution is appreciated but NOT required.
-   Suggested (optional) credit:
-   "Built using Neutron Programming Language (c) yasakei"
+"Covered Software" means the code, executables, documentation, and
+other material that a copyright holder expressly makes available under
+this License, including Modified Versions of that material.
 
-3. The name "Neutron" and the name of the copyright holder may not be used
-   to endorse or promote products derived from this Software without prior
-   written permission.
+"Modified Version" means Covered Software with any addition, removal,
+or alteration, including a change to its code, build scripts,
+configuration, or documentation. An independent work does not become
+Covered Software solely because it is distributed alongside Covered
+Software or communicates with it through a publicly documented interface.
 
-Disclaimer:
+"Corresponding Source" means the preferred form for modifying the
+exact version of Covered Software in question. It includes the files,
+scripts, configuration, and instructions required under Section 4.
+Providing generated output alone does not satisfy this definition
+where that output is produced from other source material.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+"Distribute" means to provide a copy to another person or entity by
+any means, including by download, repository access, package registry,
+container image, physical media, or shipment with a device.
+
+"Host" means to make the software's functionality available to others
+remotely, including through a website, application, or API. Hosting
+includes public and restricted services, whether paid or free.
+
+"Private Development and Testing" means work performed solely to
+develop, evaluate, or test the software. It excludes operational use,
+including internal production use. Employees and contractors may
+participate on your behalf if their access and use are limited to that
+work. Providing a copy to them solely for that purpose does not by
+itself trigger publication under Section 3. You remain responsible for
+compliance with those limits.
+
+"Public Source Access" means that anyone can obtain a copy of the
+Corresponding Source without payment, registration, invitation,
+individual approval, or acceptance of terms restricting the rights
+granted by this License.
+
+"You" means the person or entity exercising rights under this License.
+
+
+2. GRANT OF RIGHTS
+
+Subject to the terms of this License, each applicable copyright holder
+grants you a worldwide, royalty-free, nonexclusive license under their
+copyright to use, copy, study, modify, build, publish, Distribute, Host,
+and sell Covered Software. Each recipient receives the same grant
+directly from the applicable copyright holders.
+
+The official project maintainers may accept or reject any proposed
+contribution to the official project. Their approval is not required
+to publish, Distribute, Host, or sell a fork in compliance with this
+License.
+
+
+3. REQUIRED SOURCE PUBLICATION
+
+Before taking any of the following actions, you must provide Public
+Source Access to the complete Corresponding Source for the exact
+version involved, under this License:
+
+    (a) Using a Modified Version beyond Private Development and
+        Testing, including use in your own organization's operations.
+
+    (b) Distributing or Hosting a Modified Version.
+
+    (c) Distributing Covered Software in executable form, whether
+        modified or unmodified.
+
+    (d) Selling a copy of Covered Software, whether modified or
+        unmodified.
+
+Identify the version that the source corresponds to. For a Modified
+Version, include a record of material additions, alterations, and
+removals. You may link to upstream source if the link provides Public
+Source Access to the complete Corresponding Source for the exact
+version, including the materials required under Section 4.
+
+Provide the source link with each copy Distributed under this Section.
+If you Host a Modified Version, make the link readily discoverable
+from the service or, for a service without a user-facing interface,
+from its user or API documentation.
+
+Maintain Public Source Access throughout the activity that triggered
+publication and for at least one year after your last such activity
+for that version. These obligations apply when you act directly or
+through a contractor, reseller, hosting provider, or other intermediary
+acting on your behalf.
+
+
+4. BUILD AND INSTALLATION MATERIALS
+
+Include a build guide with the Corresponding Source. The guide must
+identify the supported build environments, required tools and
+dependencies, relevant versions or compatible version ranges, where
+to obtain them, and the steps required to build, install, and run the
+software.
+
+Provide the project-specific files, scripts, and configuration needed
+to follow the guide. You may reference independently available tools
+and dependencies if the guide explains how to obtain and use them.
+
+A recipient must be able to build, install, and run a functionally
+equivalent copy without access to your private repositories, private
+build services, signing keys, or production credentials. If your
+deployment relies on such resources, document how recipients can
+supply their own or use a substitute.
+
+
+5. ATTRIBUTION AND LICENSE PRESERVATION
+
+Preserve all existing copyright notices, author credits, and license
+notices in Covered Software. Include the complete, unaltered text of
+this License with every copy or substantial portion you provide to
+another party, including source copies, executables, and copies
+bundled with another product. You may add accurate attribution for
+your own contributions.
+
+You may charge for copies, Hosting, support, or other services.
+Corresponding Source required under Section 3 must remain available
+through Public Source Access.
+
+You may not alter this License, offer Covered Software under different
+terms in reliance on this License, or impose contractual or technical
+restrictions that prevent recipients from exercising their rights under
+this License. You may not condition required source access on a
+purchase, a confidentiality agreement, or use of a particular product
+or service.
+
+
+6. MISREPRESENTATION AND PROHIBITED USE
+
+You may use the project name and the names of its authors for accurate
+attribution. You may represent a fork, product, or service as official
+or endorsed only with prior written permission from the party on
+whose behalf you claim official status or endorsement.
+
+You may not knowingly use Covered Software to:
+
+    (a) Obtain access to a system, account, or data without
+        authorization.
+
+    (b) Obtain another person's credentials or private data without
+        authorization.
+
+    (c) Intentionally damage or destroy a system or data, or
+        intentionally disrupt its availability, without authorization.
+
+"Authorization" means permission covering the specific activity,
+granted by a person or entity entitled to give it, or authority
+conferred by applicable law. Security research, testing, and incident
+response are permitted within the scope of such authorization.
+
+
+7. TERMINATION AND REINSTATEMENT
+
+Your rights under this License terminate automatically if you violate
+its terms. If your first violation concerns source publication, build
+materials, attribution, or license notices, your rights are reinstated
+if you correct the violation for all affected versions within 30 days
+after receiving written notice from an applicable copyright holder.
+Reinstatement in all other cases requires written permission from
+the applicable copyright holders.
+
+Termination of your rights does not terminate the rights of recipients
+who remain in compliance with this License.
+
+
+8. DISCLAIMER OF WARRANTY AND LIMITATION OF LIABILITY
+
+TO THE EXTENT PERMITTED BY APPLICABLE LAW, COVERED SOFTWARE IS
+PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
+PURPOSE, AND NONINFRINGEMENT.
+
+TO THE EXTENT PERMITTED BY APPLICABLE LAW, NO AUTHOR OR COPYRIGHT
+HOLDER SHALL BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY
+ARISING FROM THE SOFTWARE, ITS USE, OR OTHER DEALINGS IN IT, WHETHER
+IN CONTRACT, TORT, OR OTHERWISE.
+
+
+9. SEVERABILITY
+
+If any provision of this License is held unenforceable, the remaining
+provisions continue to apply to the extent permitted by applicable law.
+
+
+END OF TERMS
